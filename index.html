@@ -33,7 +33,9 @@ canvas{position:fixed;inset:0;touch-action:none;display:block}
 #lvl{margin-top:4px;text-align:center;font-weight:700;font-size:14px;color:#e2e8f0}
 .bar{height:8px;border-radius:9px;background:#1e2430;margin:5px auto 0;max-width:240px;overflow:hidden;border:2px solid var(--ink)}
 .bar i{display:block;height:100%;width:0;background:var(--green)}
-#breath{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 18px);left:50%;transform:translateX(-50%);display:none;font:700 17px Rubik,sans-serif;padding:12px 22px;border-radius:99px;border:3px solid var(--ink);background:#0e3b30;color:#d1fae5;min-height:48px;white-space:nowrap}
+#breath{pointer-events:auto;display:none;font:700 13px/1.1 Rubik,sans-serif;padding:4px 10px;border-radius:14px;border:3px solid var(--ink);background:#0e3b30;color:#d1fae5;height:44px;white-space:nowrap;touch-action:none;-webkit-touch-callout:none}
+#breath small{display:block;font-weight:500;font-size:11px;opacity:.75}
+.left{display:flex;gap:8px;align-items:center}
 #breath:disabled{opacity:.35}
 .ov{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:calc(env(safe-area-inset-top) + 24px) 22px calc(env(safe-area-inset-bottom) + 24px)}
 .ov.on{display:flex}
@@ -67,17 +69,17 @@ p{margin:0;font-size:17px;line-height:1.45;color:#e2e8f0;max-width:340px}
   <div class="row">
     <div id="hp"><span>שפיות</span></div>
     <div id="score" class="st">0</div>
-    <button id="mute" aria-label="השתקה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path id="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path id="xmark" d="M17 9l5 6M22 9l-5 6" style="display:none"/></svg></button>
+    <div class="left"><button id="breath">נשימה עמוקה<small>להחזיק</small></button>
+    <button id="mute" aria-label="השתקה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path id="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path id="xmark" d="M17 9l5 6M22 9l-5 6" style="display:none"/></svg></button></div>
   </div>
   <div id="lvl"><span id="lvlname"></span><div class="bar"><i id="prog"></i></div></div>
 </div>
-<button id="breath">נשימה עמוקה</button>
 
 <div id="menu" class="ov on">
   <div>
     <span class="tag">עוד חרדה לאוסף</span>
     <h1 class="st">הגן על <em>המוח</em></h1>
-    <p>הם זוחלים אליו מכל הכיוונים.<br>לחצו עליהם לפני שהם מגיעים.</p>
+    <p>הם זוחלים אליו מכל הכיוונים.<br>לחצו עליהם לפני שהם מגיעים.<br><span style="font-size:15px;color:#94a3b8">במצוקה? החזיקו את "נשימה עמוקה" למעלה. פעם אחת בשלב.</span></p>
   </div>
   <div>
     <button class="btn" id="start">יאללה, להגן</button>
@@ -132,9 +134,27 @@ addEventListener('resize', resize); resize();
 
 // ---------- sound (synthesised, no files) ----------
 let ac = null, muted = false;
+// iPhone: Web Audio is silenced by the ringer switch unless the page asks for "playback" audio,
+// and the context has to be started (and restarted after the app was in the background) inside a touch.
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+let unlockEl = null;
+function silentWav() {
+  const n = 800, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+function unlockAudio() {
+  A();
+  if (ac) { try { const s = ac.createBufferSource(); s.buffer = ac.createBuffer(1, 1, 22050); s.connect(ac.destination); s.start(0); } catch (e) {} }
+  try { if (!unlockEl) { unlockEl = new Audio(silentWav()); unlockEl.loop = true; unlockEl.volume = 0.01; } unlockEl.play().catch(() => {}); } catch (e) {}
+}
+['touchend', 'click'].forEach(ev => addEventListener(ev, unlockAudio, { passive: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ac && ac.state !== 'running') ac.resume().catch(() => {}); });
 function A() {
   if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } }
-  if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
+  if (ac && ac.state !== 'running') ac.resume().catch(() => {});
   return muted ? null : ac;
 }
 function noise(dur, freq, q, gain) {
@@ -273,7 +293,13 @@ function deepBreath() {
   for (const c of creatures) { const dx = c.x - bx, dy = c.y - by, d = Math.hypot(dx, dy) || 1; c.vx = dx / d * 520 * u; c.vy = dy / d * 520 * u; c.stun = 1.6; }
   boom('שואפים… נושפים…', bx, by - S * 0.75, '#6ee7b7', 34);
 }
-$('breath').addEventListener('click', deepBreath);
+// hold 0.6 s to breathe, so a stray tap never fires it
+let holding = false, holdP = 0;
+const bEl = $('breath');
+bEl.addEventListener('pointerdown', e => { e.preventDefault(); if (!breathUsed && state === 'play') { holding = true; holdP = 0; } });
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => bEl.addEventListener(ev, () => { holding = false; holdP = 0; paintHold(); }));
+bEl.addEventListener('contextmenu', e => e.preventDefault());
+function paintHold() { bEl.style.background = holdP > 0 ? `linear-gradient(to left, #10b981 ${holdP * 100}%, #0e3b30 ${holdP * 100}%)` : ''; }
 
 // ---------- game flow ----------
 function hudHp() {
@@ -292,10 +318,10 @@ function show(id) { ['menu', 'between', 'over'].forEach(o => $(o).classList.togg
 function startLevel() {
   L = level(lvlI); spawned = 0; kills = 0; bites = 0; spawnAcc = 0.6; breathUsed = false;
   $('breath').disabled = false; bannerT = 2.2; state = 'play'; show(null);
-  $('hud').style.display = 'block'; $('breath').style.display = 'block'; updateHud();
+  $('hud').style.display = 'block'; $('breath').style.display = 'inline-block'; updateHud();
 }
 function newGame() {
-  A(); hp = 5; score = 0; combo = 0; lvlI = 0; creatures = []; decals = []; parts = []; booms = [];
+  unlockAudio(); hp = 5; score = 0; combo = 0; lvlI = 0; creatures = []; decals = []; parts = []; booms = [];
   startLevel();
 }
 function levelClear() {
@@ -334,6 +360,7 @@ function angLerp(a, b, k) { let d = ((b - a + Math.PI) % TAU + TAU) % TAU - Math
 function update(dt) {
   T += dt;
   hurtT = Math.max(0, hurtT - dt); shakeT = Math.max(0, shakeT - dt); breathT = Math.max(0, breathT - dt);
+  if (holding) { holdP += dt / 0.6; if (holdP >= 1) { holding = false; holdP = 0; deepBreath(); } paintHold(); }
   bannerT = Math.max(0, bannerT - dt); happyT = Math.max(0, happyT - dt); scorePop = Math.max(0, scorePop - dt);
   $('score').style.transform = 'scale(' + (1 + scorePop * 1.5) + ')';
 
